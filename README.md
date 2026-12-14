@@ -1,12 +1,12 @@
-# Double Commander PortableApps Builder b1r1
+# Double Commander PortableApps Builder b1r2
 
-**Status: integration candidate, not a Windows-validated production baseline.** Windows x64 only. No upstream fork, Pascal compiler, or native standalone packaging branch. Official upstream ZIP and source archive are acquired at build time and checked against GitHub release SHA-256 digests. The root launcher is built with the runner's .NET Framework C# compiler. No prebuilt executables in this repository.
+**Status: b1r2 targeted compatibility fix, not yet a Windows-validated production baseline.** b1r1 passed the Windows application smoke test and independent ZIP generation; official installer generation failed on DisplayVersion. See docs/CHANGELOG.md. Windows x64 only. No upstream fork, Pascal compiler, or native standalone packaging branch. Official upstream ZIP and source archive are acquired at build time and checked against GitHub release SHA-256 digests. The root launcher is built with the runner's .NET Framework C# compiler. No prebuilt executables in this repository.
 
 ## First setup (GitHub Desktop)
 
 1. Extract this builder ZIP into a new empty folder. Ensure `.github`, `scripts`, `launcher`, `tests`, `docs`, and `config.json` are present directly in that folder.
 2. Open GitHub Desktop, File > New repository. Name it `DoubleCommander-PortableApps-Builder`. Choose a local path such that the repository contains the extracted files; alternatively create the repository first and copy the kit's contents into it. Do not nest the kit folder inside the repository. You do not need to fork Double Commander.
-3. Commit all files with summary `Initial b1r1 builder`. Select Publish repository. Keep **private** initially while validating; choose public only if you want publicly accessible releases and have satisfied licensing. Actions releases follow repository privacy.
+3. Commit all files with summary `Initial b1r2 builder`. Select Publish repository. Keep **private** initially while validating; choose public only if you want publicly accessible releases and have satisfied licensing. Actions releases follow repository privacy.
 4. Open the repository on GitHub > Actions. Select **Build Double Commander PortableApps** > Run workflow. Choose your default branch.
 5. For the first integration run select `both` to test both engines; for routine use choose `custom-nsis` (default). Leave `publish` and `acceptance-reviewed` unchecked. Click Run workflow.
 6. Expand the job and inspect all steps. On completion, open the run's Artifacts section. Download `validated-packages-...`. A failed run may offer `INCOMPLETE-packages-...`; do not treat it as a production output. Artifacts expire after seven days.
@@ -26,7 +26,7 @@ Both engines use the same validated staging payload, but are called separately s
 
 ## Rebuild only installers
 
-Open Actions > **Rebuild installers**. Enter the exact `portable-...` release tag from this same repository containing the validated ZIP and publisher-generated SHA256SUMS.txt. Select your engine. This workflow downloads and checks the original ZIP, verifies its identity and embedded source/build metadata, and runs only installer generation; output excludes an application ZIP. Do not use arbitrary third-party ZIPs or a tag from an installer-only release. A previously published release is required; for unpublished test artifacts use a full build instead. Original application build identity is retained; packager revision/commit is separately recorded in the current workflow artifact. Installer-only publishing uses a separate `-installers` tag.
+Open Actions > **Rebuild installers**. Enter the exact `portable-...` release tag from this same repository containing the validated ZIP and publisher-generated SHA256SUMS.txt. Select your engine. This workflow downloads and checks the original ZIP, verifies its identity and embedded source/build metadata, and runs only installer generation; output excludes an application ZIP. Do not use arbitrary third-party ZIPs or a tag from an installer-only release. b1r1 ZIPs with the incompatible DisplayVersion are rejected before installer compilation; run a new full build instead of editing their checksummed contents. A previously published release is required; for unpublished test artifacts use a full build instead. Original application build identity is retained; packager revision/commit is separately recorded in the current workflow artifact. Installer-only publishing uses a separate `-installers` tag.
 
 ## Data and upgrades
 

@@ -28,6 +28,21 @@ def fetch(url,dest=None,api=False):
 def version(tag):
     m=re.fullmatch(r'v?(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?',tag or '')
     return tuple(int(x or 0) for x in m.groups()) if m else None
+def metadata_versions(tag):
+    # Keep the true upstream version separate from the independent builder revision.
+    # The v1.1.1 official generator rejects parentheses in DisplayVersion.
+    nums=version(tag)
+    require(nums is not None and all(n<=65535 for n in nums),'Invalid upstream version for PAF metadata: '+str(tag))
+    display=tag.removeprefix('v')
+    require(re.fullmatch(r'[0-9]+(?:\.[0-9]+){2,3}',display),'DISPLAY_VERSION_UNSAFE: '+display)
+    return display,'.'.join(map(str,nums))
+
+def validate_version_metadata(cfg, upstream):
+    display,package=metadata_versions(upstream)
+    actual=cfg.get('Version','DisplayVersion',fallback='')
+    require(actual==display,'DISPLAY_VERSION_INCOMPATIBLE: expected '+display+', got '+repr(actual)+'. Rebuild the full portable ZIP with the corrected builder; do not edit an existing release ZIP.')
+    require(cfg.get('Version','PackageVersion',fallback='')==package,'PACKAGE_VERSION_MISMATCH: expected '+package)
+
 def choose(releases):
     stable=[r for r in releases if not r.get('draft') and not r.get('prerelease') and version(r.get('tag_name'))]
     require(stable,'No stable numeric release found')
@@ -91,7 +106,7 @@ def source_check(p):
 def source_contract(get):
     a=get('ucmdlineparams.pas').lower(); b=get('uglobs.pas').lower(); require(all(s in a for s in ("'config-dir'","'servername'",'gpcmdlinecfgdir')) and all(s in b for s in ('gpcfgdir','history.xml','session.ini','doublecmd.xml')),'Portable source contract changed; audit required')
 def build():
-    r,a,s=choose(releases()); v=r['tag_name'].lstrip('v'); nums=version(r['tag_name']); require(all(x<=65535 for x in nums),'Version exceeds PAF fields')
+    r,a,s=choose(releases()); v,pv=metadata_versions(r['tag_name'])
     commit=api(f'repos/{UP}/commits/{r["tag_name"]}')['sha']; require(re.fullmatch('[a-f0-9]{40}',commit),'Invalid upstream revision')
     work=Path('work'); work.mkdir(exist_ok=True); DIST.mkdir(exist_ok=True)
     binary=work/'upstream.zip'; src=work/s['name']; bh=download(a,binary); sh=download(s,src); source_check(src)
@@ -110,9 +125,11 @@ def build():
     marker=defaults/'doublecmd.inf'
     if marker.exists(): marker.unlink()
     shutil.copy2(src,other/src.name); shutil.copy2('launcher/Launcher.cs',other/'Launcher.cs'); shutil.copy2('scripts/compile.ps1',other/'compile.ps1'); shutil.copy2('docs/LICENSE-NOTICE.md',other/'LICENSE-NOTICE.md')
-    pv='.'.join(map(str,nums)); (info/'Launcher').mkdir(); (info/'Launcher/DoubleCommanderPortable.ini').write_text('[Launch]\nProgramExecutable=DoubleCommander\\doublecmd.exe\nWaitForProgram=true\nDirectoryMoveOK=yes\nSupportsUNC=no\n',encoding='ascii')
-    (info/'appinfo.ini').write_text(f'''[Format]\nType=PortableApps.comFormat\nVersion=3.9\n[Details]\nName=Double Commander Portable (VL)\nAppID={ID}\nPublisher=Double Commander Team and independent VL packaging\nHomepage=https://github.com/{UP}\nCategory=Utilities\nDescription=Dual-panel file manager\nLanguage=Multilingual\n[License]\nShareable=true\nOpenSource=true\nFreeware=true\nCommercialUse=true\n[Version]\nPackageVersion={pv}\nDisplayVersion={v} ({REV})\n[Control]\nIcons=1\nStart={C['launcher']}\n''',encoding='utf-8')
-    (info/'installer.ini').write_text('[CheckRunning]\nCloseEXE=doublecmd.exe\n',encoding='ascii')
+    (info/'Launcher').mkdir(); (info/'Launcher/DoubleCommanderPortable.ini').write_text('[Launch]\nProgramExecutable=DoubleCommander\\doublecmd.exe\nWaitForProgram=true\nDirectoryMoveOK=yes\nSupportsUNC=no\n',encoding='ascii')
+    (info/'appinfo.ini').write_text(f'''[Format]\nType=PortableApps.comFormat\nVersion=3.9\n[Details]\nName=Double Commander Portable (VL)\nAppID={ID}\nPublisher=Double Commander Team and independent VL packaging\nHomepage=https://github.com/{UP}\nCategory=Utilities\nDescription=Dual-panel file manager\nLanguage=Multilingual\n[License]\nShareable=true\nOpenSource=true\nFreeware=true\nCommercialUse=true\n[Version]\nPackageVersion={pv}\nDisplayVersion={v}\n[Control]\nIcons=1\nStart={C['launcher']}\n''',encoding='utf-8')
+    installer_config='[CheckRunning]\nCloseEXE=doublecmd.exe\n'
+    (info/'installer.ini').write_text(installer_config,encoding='ascii')
+    (other/'installer.ini').write_text(installer_config,encoding='ascii')
     helpfile=ROOT/'help.html'; repo=html.escape(os.getenv('GITHUB_REPOSITORY',''))
     if not helpfile.exists():helpfile.write_text(f'<!DOCTYPE html><html><head><meta charset="utf-8"><title>Double Commander Portable (VL)</title></head><body><h1>Double Commander Portable (VL)</h1><p>Start DoubleCommanderPortable.exe. Close all Double Commander windows before upgrading. Back up Data (including settings and temp). Do not install plugins under App; use Data instead. Avoid optional Windows shell integration.</p><p><a href="https://github.com/{UP}">Upstream support</a> | <a href="https://github.com/{repo}/releases">Independent updates</a></p><p>Independent package; not certified by PortableApps.com.</p></body></html>',encoding='utf-8')
     compiler=run('powershell.exe','-NoProfile','-NonInteractive','-File','scripts/compile.ps1','-Root',str(ROOT)); pe(ROOT/C['launcher']);
@@ -120,7 +137,7 @@ def build():
     write_json(other/'build.json',record); validate(ROOT); output('version',v)
 def validate(root):
     require(root.name==ID,'Wrong root identity'); cfg=configparser.ConfigParser(interpolation=None);cfg.read(root/'App/AppInfo/appinfo.ini',encoding='utf-8'); require(cfg['Details']['AppID']==ID and cfg['Control']['Start']==C['launcher'],'Wrong metadata identity'); require(re.fullmatch(r'\d+\.\d+\.\d+\.\d+',cfg['Version']['PackageVersion']),'Invalid package version'); pe(root/C['launcher']); pe(root/'App/DoubleCommander/doublecmd.exe',0x8664); require((root/'help.html').is_file(),'OFFICIAL_HELP_MISSING'); h=(root/'help.html').read_text();require('<body' in h.lower(),'OFFICIAL_HELP_INVALID'); require((root/'App/AppInfo/appicon.ico').is_file(),'Missing icon'); require((root/'Data').is_dir() and not any((root/'Data').iterdir()),'Nonempty packaged Data prohibited')
-    record=json.loads((root/'Other/Source/build.json').read_text());require(record['app_id']==ID and record['mode']=='PORTABLEAPPS' and version(record['upstream_version']) and re.fullmatch('[a-f0-9]{40}',record['upstream_commit']),'Invalid build provenance'); require(re.fullmatch(r'[A-Za-z0-9_.-]+',record['source_asset']) and record['source_asset'] not in ('.','..'),'Unsafe source asset name'); require(sha(root/'Other/Source'/record['source_asset'])==record['source_sha256'],'Source integrity mismatch'); return record
+    record=json.loads((root/'Other/Source/build.json').read_text());require(record['app_id']==ID and record['mode']=='PORTABLEAPPS' and version(record['upstream_version']) and re.fullmatch('[a-f0-9]{40}',record['upstream_commit']),'Invalid build provenance'); validate_version_metadata(cfg,record['upstream_version']); require(re.fullmatch(r'[A-Za-z0-9_.-]+',record['source_asset']) and record['source_asset'] not in ('.','..'),'Unsafe source asset name'); require(sha(root/'Other/Source'/record['source_asset'])==record['source_sha256'],'Source integrity mismatch'); return record
 
 def package():
     r=validate(ROOT); require(r.get('runtime_smoke')=='passed','Runtime smoke must pass before packaging'); v=r['upstream_version']; p=DIST/f"{ID}_{v}_{REV}_{r['builder_commit'][:12]}_x64.zip"; require(not p.exists(),'ZIP exists');

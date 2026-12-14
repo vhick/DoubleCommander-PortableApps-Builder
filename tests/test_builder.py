@@ -1,9 +1,28 @@
-import importlib.util, tempfile, unittest, zipfile
+import configparser, importlib.util, re, tempfile, unittest, zipfile
 from pathlib import Path
 spec=importlib.util.spec_from_file_location('builder','scripts/builder.py'); b=importlib.util.module_from_spec(spec);spec.loader.exec_module(b)
 class Tests(unittest.TestCase):
     def test_numeric_version(self):
         self.assertGreater(b.version('v1.2.12'),b.version('v1.2.9'));self.assertIsNone(b.version('v1.3.0-beta'))
+    def test_metadata_versions(self):
+        for tag,expected in [('v1.2.12',('1.2.12','1.2.12.0')),('v1.2.13',('1.2.13','1.2.13.0')),('2.10.0.5',('2.10.0.5','2.10.0.5'))]:
+            with self.subTest(tag=tag):
+                display,package=b.metadata_versions(tag)
+                self.assertEqual((display,package),expected)
+                # Exact allowed character class observed in the shared official generator.
+                self.assertIsNotNone(re.fullmatch(r'[0-9A-Za-z ._+\-]+',display))
+    def test_metadata_rejects_bad_upstream(self):
+        for tag in ('v1.2.12-beta','1.2.12 (b1r1)','1.2.65536',''):
+            with self.subTest(tag=tag), self.assertRaises(RuntimeError):b.metadata_versions(tag)
+    def test_metadata_preflight(self):
+        cfg=configparser.ConfigParser(interpolation=None)
+        cfg.read_string('[Version]\nPackageVersion=1.2.12.0\nDisplayVersion=1.2.12\n')
+        b.validate_version_metadata(cfg,'1.2.12')
+        cfg['Version']['DisplayVersion']='1.2.12 (b1r1)'
+        with self.assertRaisesRegex(RuntimeError,'DISPLAY_VERSION_INCOMPATIBLE'):b.validate_version_metadata(cfg,'1.2.12')
+        cfg['Version']['DisplayVersion']='1.2.12'
+        cfg['Version']['PackageVersion']='1.2.13.0'
+        with self.assertRaisesRegex(RuntimeError,'PACKAGE_VERSION_MISMATCH'):b.validate_version_metadata(cfg,'1.2.12')
     def test_asset_selection(self):
         def rel(v,pre=False):return {'tag_name':v,'prerelease':pre,'assets':[{'name':'doublecmd-'+v+'.x86_64-win64.zip'},{'name':'doublecmd-'+v+'-src.tar.gz'}]}
         r,a,s=b.choose([rel('v1.2.9'),rel('v1.2.12'),rel('v2.0.0',True)]);self.assertEqual(r['tag_name'],'v1.2.12');self.assertTrue(a['name'].endswith('win64.zip'))

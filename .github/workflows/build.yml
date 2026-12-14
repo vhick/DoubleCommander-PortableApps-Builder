@@ -1,0 +1,117 @@
+name: Build Double Commander PortableApps
+on:
+  workflow_dispatch:
+    inputs:
+      installer-engine:
+        description: Installer engine
+        type: choice
+        options: [custom-nsis, official, both]
+        default: custom-nsis
+      publish:
+        description: Publish production release (after manual acceptance)
+        type: boolean
+        default: false
+      acceptance-reviewed:
+        description: Confirm manual acceptance and shared commit review for this build
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: doublecmd-portable
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ENGINE: ${{ inputs.installer-engine }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check production authorization
+        if: inputs.publish && !inputs.acceptance-reviewed
+        run: throw 'Production requires completed manual acceptance. Run a test first.'
+      - name: Regression tests
+        run: python -m unittest discover -s tests -v
+      - name: Resolve shared action revisions and contracts
+        run: python scripts/builder.py shared
+      - name: Acquire, verify and stage application; compile launcher
+        run: python scripts/builder.py build
+      - name: Execute Windows portability smoke test
+        run: ./scripts/smoke.ps1
+      - name: Independently package PortableApps ZIP
+        id: payload
+        run: python scripts/builder.py zip
+      - name: Build custom NSIS installer
+        id: custom
+        if: inputs.installer-engine == 'custom-nsis' || inputs.installer-engine == 'both'
+        continue-on-error: true
+        uses: ./.shared/packager
+        with:
+          source-dir: work/stage/DoubleCommanderPortable.vl
+          output-dir: work/installers/custom
+          engine: custom-nsis
+          running-exe: App\DoubleCommander\doublecmd.exe
+          package-revision: ${{ steps.payload.outputs.build_revision }}-${{ steps.payload.outputs.identity }}
+      - name: Build official-source installer
+        id: official
+        if: inputs.installer-engine == 'official' || inputs.installer-engine == 'both'
+        continue-on-error: true
+        uses: ./.shared/packager
+        with:
+          source-dir: work/stage/DoubleCommanderPortable.vl
+          output-dir: work/installers/official
+          engine: official
+          running-exe: App\DoubleCommander\doublecmd.exe
+          package-revision: ${{ steps.payload.outputs.build_revision }}-${{ steps.payload.outputs.identity }}
+      - name: Collect and verify requested installers
+        id: collect
+        env:
+          CUSTOM_FILE: ${{ steps.custom.outputs.custom-installer-file }}
+          CUSTOM_SHA: ${{ steps.custom.outputs.custom-installer-sha256 }}
+          OFFICIAL_FILE: ${{ steps.official.outputs.official-installer-file }}
+          OFFICIAL_SHA: ${{ steps.official.outputs.official-installer-sha256 }}
+        run: python scripts/builder.py collect $env:ENGINE
+      - name: Record output checksums
+        if: always() && steps.payload.outcome == 'success'
+        run: |
+          Get-ChildItem dist -File | Where-Object {$_.Name -like '*.zip' -or $_.Name -like '*.paf.exe'} | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant() + '  ' + $_.Name } | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+      - name: Publish preview
+        if: success() && inputs.publish
+        uses: ./.shared/publisher
+        with:
+          files: dist/*.zip;dist/*.paf.exe
+          tag: portable-v${{ steps.payload.outputs.version }}-${{ steps.payload.outputs.build_revision }}-${{ steps.payload.outputs.identity }}-portableapps-${{ inputs.installer-engine }}
+          tag-prefix: portable-
+          keep-releases: '3'
+          prune: 'false'
+          dry-run: 'true'
+      - name: Publish validated packages
+        if: success() && inputs.publish
+        uses: ./.shared/publisher
+        with:
+          files: dist/*.zip;dist/*.paf.exe
+          tag: portable-v${{ steps.payload.outputs.version }}-${{ steps.payload.outputs.build_revision }}-${{ steps.payload.outputs.identity }}-portableapps-${{ inputs.installer-engine }}
+          tag-prefix: portable-
+          keep-releases: '3'
+          prune: 'false'
+          dry-run: 'false'
+      - name: Upload test or incomplete output set
+        if: always() && steps.payload.outcome == 'success' && (!inputs.publish || failure())
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.collect.outcome == 'success' && 'validated-packages' || 'INCOMPLETE-packages' }}-${{ inputs.installer-engine }}-${{ github.run_id }}
+          path: |
+            dist/*
+            work/shared.json
+            work/stage/DoubleCommanderPortable.vl/Other/Source/build.json
+          retention-days: 7
+          if-no-files-found: error

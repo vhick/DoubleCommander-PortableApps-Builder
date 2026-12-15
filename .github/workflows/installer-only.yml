@@ -63,14 +63,19 @@ jobs:
           engine: custom-nsis
           running-exe: App\DoubleCommander\doublecmd.exe
           package-revision: ${{ steps.payload.outputs.build_revision }}-${{ steps.payload.outputs.identity }}
+      - name: Prepare short official installer workspace
+        id: official_workspace
+        if: inputs.installer-engine == 'official' || inputs.installer-engine == 'both'
+        continue-on-error: true
+        run: python scripts/builder.py official-workspace
       - name: Build official-source installer
         id: official
-        if: inputs.installer-engine == 'official' || inputs.installer-engine == 'both'
+        if: (inputs.installer-engine == 'official' || inputs.installer-engine == 'both') && steps.official_workspace.outcome == 'success'
         continue-on-error: true
         uses: ./.shared/packager
         with:
           source-dir: work/stage/DoubleCommanderPortable.vl
-          output-dir: work/installers/official
+          output-dir: ${{ steps.official_workspace.outputs.output_dir }}
           engine: official
           running-exe: App\DoubleCommander\doublecmd.exe
           package-revision: ${{ steps.payload.outputs.build_revision }}-${{ steps.payload.outputs.identity }}
@@ -114,6 +119,7 @@ jobs:
           path: |
             dist/*
             work/shared.json
+            work/official-paths.json
             work/stage/DoubleCommanderPortable.vl/Other/Source/build.json
           retention-days: 7
           if-no-files-found: error

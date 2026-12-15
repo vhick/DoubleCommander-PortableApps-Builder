@@ -1,5 +1,5 @@
 """PortableApps-only builder; Python standard library, run from repository root."""
-import argparse, configparser, hashlib, html, json, os, re, shutil, stat, struct, subprocess, sys, tarfile, time, urllib.request, zipfile
+import argparse, configparser, hashlib, html, json, ntpath, os, re, shutil, stat, struct, subprocess, sys, tarfile, tempfile, time, urllib.request, zipfile
 from pathlib import Path, PurePosixPath
 C=json.loads(Path('config.json').read_text()); ID=C['app_id']; REV=C['revision']; ROOT=Path('work/stage')/ID; DIST=Path('dist'); UP=C['upstream']
 
@@ -150,6 +150,49 @@ def reuse(tag):
     require(re.fullmatch(r'portable-[A-Za-z0-9._-]+',tag),'Invalid release tag'); inbox=Path('work/inbox');inbox.mkdir(parents=True);DIST.mkdir(exist_ok=True)
     run('gh','release','download',tag,'--pattern',f'{ID}_*.zip','--pattern','SHA256SUMS.txt','--dir',str(inbox),timeout=300)
     zips=list(inbox.glob('*.zip'));require(len(zips)==1,'Expected exactly one validated PortableApps ZIP');p=zips[0]; lines=(inbox/'SHA256SUMS.txt').read_text().splitlines();require(f'{sha(p)}  {p.name}' in lines,'Release ZIP checksum mismatch');safe_extract(p,ROOT.parent);r=validate(ROOT); require(r.get('runtime_smoke')=='passed','Input ZIP lacks successful runtime smoke evidence');require(re.fullmatch(r'b\d+r\d+',r['revision']) and re.fullmatch(r'[a-f0-9]{40}',r['builder_commit']),'Invalid original build identity'); require(p.name==f"{ID}_{r['upstream_version']}_{r['revision']}_{r['builder_commit'][:12]}_x64.zip",'Original ZIP filename does not match provenance');output('version',r['upstream_version']);output('build_revision',r['revision']);output('identity',r['builder_commit'][:12]);
+
+# The pinned shared packager adds these directories to output-dir. Its bundled
+# NSIS may open File entries using unnormalized ..\.. paths. Count both forms,
+# in UTF-16 code units, and leave margin below legacy MAX_PATH (260 incl. NUL).
+OFFICIAL_PATH_BUDGET=240
+
+def official_path_lengths(output_dir, relative):
+    base=ntpath.join(str(output_dir),'_upb_work','official','isolated-source',ID)
+    raw=ntpath.join(base,'Other','Source','..','..',str(relative).replace('/','\\'))
+    units=lambda p:len(p.encode('utf-16-le'))//2
+    return units(ntpath.normpath(raw)),units(raw)
+
+def official_path_report(root, output_dir):
+    entries=[]
+    for item in root.rglob('*'):
+        rel=item.relative_to(root)
+        if rel.parts[0].lower()=='data': continue
+        if item.is_file():
+            # Prove the original staging file can be opened before invoking NSIS.
+            with item.open('rb') as f: f.read(1)
+        lengths=official_path_lengths(output_dir,rel.as_posix())
+        entries.append((max(lengths),rel.as_posix(),lengths[0],lengths[1]))
+    require(entries,'No payload entries for official path preflight')
+    entries.sort(reverse=True)
+    return {'output_dir':str(output_dir),'budget':OFFICIAL_PATH_BUDGET,
+            'entry_count':len(entries),'max_path_units':entries[0][0],
+            'longest':[{'path':e[1],'normalized':e[2],'unresolved':e[3]} for e in entries[:10]]}
+
+def official_workspace():
+    require(os.name=='nt','Official workspace requires a Windows runner')
+    validate(ROOT)
+    temp=Path(os.environ['RUNNER_TEMP']).resolve(strict=True)
+    require(temp.is_dir(),'RUNNER_TEMP unavailable')
+    # Each run receives a fresh directory; no existing user files are moved,
+    # deleted, or overwritten. GitHub cleans RUNNER_TEMP on hosted runners.
+    out=Path(tempfile.mkdtemp(prefix='dc-',dir=temp))
+    report=official_path_report(ROOT,out)
+    write_json(Path('work/official-paths.json'),report)
+    print(json.dumps(report,indent=2))
+    require(report['max_path_units']<=OFFICIAL_PATH_BUDGET,
+            'OFFICIAL_PATH_TOO_LONG: use a shorter runner temporary directory or review upstream payload paths; see work/official-paths.json')
+    output('output_dir',str(out))
+
 def collect(engine,paths):
     DIST.mkdir(exist_ok=True)
     for name,p,digest in paths:
@@ -166,6 +209,7 @@ def main():
     elif cmd=='build':build()
     elif cmd=='zip':package()
     elif cmd=='reuse':reuse(sys.argv[2])
+    elif cmd=='official-workspace':official_workspace()
     elif cmd=='collect':collect(sys.argv[2],[('custom-nsis',os.getenv('CUSTOM_FILE',''),os.getenv('CUSTOM_SHA','')),('official',os.getenv('OFFICIAL_FILE',''),os.getenv('OFFICIAL_SHA',''))])
     else:raise RuntimeError('Unknown command')
 if __name__=='__main__':main()

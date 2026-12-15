@@ -1,1 +1,13 @@
-{"upstream":"doublecmd/doublecmd","app_id":"DoubleCommanderPortable.vl","launcher":"DoubleCommanderPortable.exe","revision":"b1r2","architecture":"x64","shared_tag":"v1.1.1","official_baseline":"3.9.26","shared_commits":{}}
+{
+  "upstream": "doublecmd/doublecmd",
+  "app_id": "DoubleCommanderPortable.vl",
+  "launcher": "DoubleCommanderPortable.exe",
+  "revision": "b1r3",
+  "architecture": "x64",
+  "shared_tag": "v1.1.1",
+  "official_baseline": "3.9.26",
+  "shared_commits": {
+    "packager": "8bb85bdd4c9f6a75920d626b99a67d77539b509a",
+    "publisher": "cb64f86ac2d8c67506db5832de07f9ff58cbeaeb"
+  }
+}

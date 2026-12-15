@@ -41,6 +41,27 @@ class Tests(unittest.TestCase):
     def test_mode(self):
         for p in Path('.github/workflows').glob('*.yml'):
             s=p.read_text();self.assertIn('options: [custom-nsis, official, both]',s);self.assertNotIn('portability-mode:',s);self.assertIn('./.shared/packager',s);self.assertIn('./.shared/publisher',s)
+    def test_official_path_budget_reproduces_log(self):
+        old=r'D:\a\DoubleCommander-PortableApps-Builder\DoubleCommander-PortableApps-Builder\work\installers\official'
+        rel='App/DoubleCommander/pixmaps/dctheme/128x128/actions/view-sort-ascending.png'
+        self.assertEqual(b.official_path_lengths(old,rel),(241,260))
+        self.assertLessEqual(max(b.official_path_lengths(r'D:\a\_temp\dc-abcdefgh',rel)),b.OFFICIAL_PATH_BUDGET)
+    def test_official_path_preflight_checks_all_payload(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); p=root/'App'/'nested'/'file.png'; p.parent.mkdir(parents=True); p.write_bytes(b'png')
+            (root/'Data').mkdir(); (root/'Data'/('x'*200)).write_bytes(b'not packaged')
+            report=b.official_path_report(root,r'D:\a\_temp\dc-abcdefgh')
+            self.assertEqual(report['entry_count'],3)
+            self.assertLessEqual(report['max_path_units'],b.OFFICIAL_PATH_BUDGET)
+            q=p.parent/('x'*200); q.write_bytes(b'long')
+            report=b.official_path_report(root,r'D:\a\_temp\dc-abcdefgh')
+            self.assertGreater(report['max_path_units'],b.OFFICIAL_PATH_BUDGET)
+    def test_both_workflows_use_short_official_workspace(self):
+        for p in Path('.github/workflows').glob('*.yml'):
+            s=p.read_text(); self.assertIn('python scripts/builder.py official-workspace',s)
+            self.assertIn('output-dir: ${{ steps.official_workspace.outputs.output_dir }}',s)
+            self.assertIn("steps.official_workspace.outcome == 'success'",s)
+            self.assertIn('output-dir: work/installers/custom',s)
     def test_contract(self):
         with self.assertRaises(RuntimeError):b.source_contract(lambda n:'changed')
 if __name__=='__main__':unittest.main()

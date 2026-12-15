@@ -1,3 +1,10 @@
+# b1r3 — Short official installer workspace
+
+- b1r2 run 49423876971: 10 regression tests passed, application smoke and ZIP passed, custom NSIS validated, official NSIS failed on theme PNG. Normalized path 241; unresolved path 260. Path length is the leading diagnosis, not yet confirmed by a successful official compile.
+- Both workflows now use a unique RUNNER_TEMP output directory for official only, with readable-file and path-length preflight (240 UTF-16 units). Custom output and independent ZIP unchanged.
+- Lock shared v1.1.1 commits observed in the b1r2 run; refuse changed tags.
+- Pending: Windows official compile and acceptance.
+
 # b1r2 — DisplayVersion compatibility fix
 
 Evidence: uploaded run 49422691236, selected engine official. b1r1 acquired v1.2.12, compiled the launcher, passed the Windows smoke test (including same-volume relocation), created and uploaded the independently validated ZIP. Official generator failed with `DisplayVersion contains unsupported filename characters`; subsequent output collection correctly rejected missing installer. Custom engine was not exercised.

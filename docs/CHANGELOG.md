@@ -1,3 +1,14 @@
+# b1r4 — PreserveFirst + DualEngine
+
+- b1r3 reported workflow-successful; not an upgrade-safe baseline.
+- Add SHA-256 application tree manifest with directory rows; verified preflight and provenance.
+- Common C# resource recovery: scoped dirty watcher, pre/post checkpoints, immutable content objects and committed generations, conflict archives, exact-old-hash retired file cleanup.
+- Explicit legacy migration against original b1r3 package, pre-upgrade checkpoint shortcut, docs and acceptance gate.
+- Generate identical selective preservation metadata in standard/shared-engine locations; retain both installer branches and short-path fix.
+- Collect valid outputs independently even if another requested output is missing/invalid; no partial production publishing.
+- Installer-only rebuilds now reject pre-b1r4 packages.
+- Python static regressions, Windows C# fixture harness and real application App-replacement smoke test. Real installer/Windows testing pending.
+
 # b1r3 — Short official installer workspace
 
 - b1r2 run 49423876971: 10 regression tests passed, application smoke and ZIP passed, custom NSIS validated, official NSIS failed on theme PNG. Normalized path 241; unresolved path 260. Path length is the leading diagnosis, not yet confirmed by a successful official compile.

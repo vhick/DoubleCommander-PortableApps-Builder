@@ -20,3 +20,7 @@ Test on a clean Windows VM or disposable Windows user and a copy of PortableApps
 - No installer: inspect corresponding packager step, do not switch engines silently. Separate engine logs identify failure.
 - App doesn't appear: verify exact folder and appinfo Control.Start, refresh menu. Don't change existing identity after first release without migration review.
 - GitHub Actions permissions: Settings > Actions > General; allow required workflow actions and release writes as permitted by org policy. No PAT by default. Shared repos must be accessible to the runner.
+
+## b1r4 upgrade acceptance (mandatory)
+
+Follow `PRESERVATION.md`. The b1r3 guidance about App being unchanged is superseded by the b1r4 recovery implementation. A Windows fixture tests the recovery algorithm and the smoke test exercises actual launcher restoration after replacing App. Neither substitutes for running the real installers on a disposable copy. Do not mark actual cross-engine, drive-letter, updater or crash-before-checkpoint behavior as tested based on fixture success.

@@ -41,6 +41,8 @@ jobs:
         run: throw 'Production requires completed manual acceptance. Run a test first.'
       - name: Regression tests
         run: python -m unittest discover -s tests -v
+      - name: Compile and execute recovery regression fixtures
+        run: ./scripts/recovery-tests.ps1
       - name: Resolve shared action revisions and contracts
         run: python scripts/builder.py shared
       - name: Acquire, verify and stage application; compile launcher

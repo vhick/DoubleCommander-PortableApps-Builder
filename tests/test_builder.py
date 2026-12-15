@@ -62,6 +62,35 @@ class Tests(unittest.TestCase):
             self.assertIn('output-dir: ${{ steps.official_workspace.outputs.output_dir }}',s)
             self.assertIn("steps.official_workspace.outcome == 'success'",s)
             self.assertIn('output-dir: work/installers/custom',s)
+    def test_resource_manifest(self):
+        with tempfile.TemporaryDirectory() as d:
+            app=Path(d); (app/'doublecmd.exe').write_bytes(b'EXE'); (app/'plugins/empty/nested').mkdir(parents=True)
+            (app/'plugins/config.ini').write_bytes(b'config')
+            manifest=b.resource_manifest(app)
+            self.assertIn('D\tplugins/empty/nested\n',manifest)
+            self.assertIn(b.sha(app/'plugins/config.ini')+'\tplugins/config.ini',manifest)
+            self.assertEqual(manifest,b.resource_manifest(app))
+    def test_preservation_config(self):
+        with tempfile.TemporaryDirectory() as d:
+            app=Path(d); (app/'plugins').mkdir(); (app/'pixmaps').mkdir()
+            s=b.preservation_config(app); self.assertIn('RemoveAppDirectory=true',s)
+            self.assertIn(r'PreserveDirectory1=App\DoubleCommander\plugins',s)
+            self.assertIn(r'PreserveDirectory2=App\DoubleCommander\pixmaps',s)
+            self.assertNotIn('highlighters',s)
+    def test_recovery_preflight(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); app=root/'App/DoubleCommander'; app.mkdir(parents=True); (app/'doublecmd.exe').write_bytes(b'exe')
+            info=root/'App/AppInfo'; other=root/'Other/Source'; info.mkdir(); other.mkdir(parents=True)
+            with self.assertRaisesRegex(RuntimeError,'RECOVERY_MANIFEST_MISSING'):b.verify_recovery_staging(root)
+            (info/b.MANIFEST).write_text(b.resource_manifest(app));
+            for folder in (info,other):(folder/'installer.ini').write_text(b.preservation_config(app))
+            b.verify_recovery_staging(root)
+            (app/'doublecmd.exe').write_bytes(b'changed')
+            with self.assertRaisesRegex(RuntimeError,'RECOVERY_MANIFEST_MISMATCH'):b.verify_recovery_staging(root)
+    def test_separate_installer_branches(self):
+        for p in Path('.github/workflows').glob('*.yml'):
+            s=p.read_text(); self.assertIn('engine: custom-nsis',s); self.assertIn('engine: official',s); self.assertNotIn('engine: both',s)
+            self.assertIn('continue-on-error: true',s)
     def test_contract(self):
         with self.assertRaises(RuntimeError):b.source_contract(lambda n:'changed')
 if __name__=='__main__':unittest.main()

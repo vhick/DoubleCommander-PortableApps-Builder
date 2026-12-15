@@ -105,6 +105,34 @@ def source_check(p):
             source_contract(get)
 def source_contract(get):
     a=get('ucmdlineparams.pas').lower(); b=get('uglobs.pas').lower(); require(all(s in a for s in ("'config-dir'","'servername'",'gpcmdlinecfgdir')) and all(s in b for s in ('gpcfgdir','history.xml','session.ini','doublecmd.xml')),'Portable source contract changed; audit required')
+PRESERVE_DIRS=('plugins','pixmaps','highlighters','scripts')
+MANIFEST='upstream-files.tsv'
+
+def resource_manifest(app):
+    rows=[]; seen=set()
+    for item in sorted(app.rglob('*'),key=lambda p:p.relative_to(app).as_posix().lower()):
+        rel=item.relative_to(app).as_posix()
+        require(not item.is_symlink() and not any(c in rel for c in '\t\r\n\\:'),'Unsafe resource manifest path: '+rel)
+        require(rel.lower() not in seen,'Duplicate resource manifest path: '+rel);seen.add(rel.lower())
+        rows.append(('D' if item.is_dir() else sha(item))+'\t'+rel)
+    require(any(row.endswith('\tdoublecmd.exe') for row in rows),'Missing main executable in resource manifest')
+    return '\n'.join(rows)+'\n'
+
+def preservation_config(app):
+    present=[n for n in PRESERVE_DIRS if (app/n).is_dir()]
+    base='[CheckRunning]\nCloseEXE=doublecmd.exe\n[MainDirectories]\nRemoveAppDirectory=true\nRemoveOtherDirectory=true\n'
+    # Both engines receive identical metadata. Only official interprets the preserve flags.
+    if present:
+        base+='[DirectoriesToPreserve]\n'+''.join(f'PreserveDirectory{i}=App\\DoubleCommander\\{n}\n' for i,n in enumerate(present,1))
+    return base
+
+def verify_recovery_staging(root):
+    app=root/'App/DoubleCommander'; info=root/'App/AppInfo'; other=root/'Other/Source'
+    require((info/MANIFEST).is_file(),'RECOVERY_MANIFEST_MISSING: rebuild a b1r4+ ZIP; older ZIPs are unsafe for installer-only rebuilds')
+    require((info/MANIFEST).read_text(encoding='utf-8')==resource_manifest(app),'RECOVERY_MANIFEST_MISMATCH')
+    expected=preservation_config(app)
+    require(all((p/'installer.ini').read_text(encoding='ascii')==expected for p in (info,other)),'PRESERVATION_CONFIG_MISMATCH')
+
 def build():
     r,a,s=choose(releases()); v,pv=metadata_versions(r['tag_name'])
     commit=api(f'repos/{UP}/commits/{r["tag_name"]}')['sha']; require(re.fullmatch('[a-f0-9]{40}',commit),'Invalid upstream revision')
@@ -124,20 +152,24 @@ def build():
             p.unlink()
     marker=defaults/'doublecmd.inf'
     if marker.exists(): marker.unlink()
-    shutil.copy2(src,other/src.name); shutil.copy2('launcher/Launcher.cs',other/'Launcher.cs'); shutil.copy2('scripts/compile.ps1',other/'compile.ps1'); shutil.copy2('docs/LICENSE-NOTICE.md',other/'LICENSE-NOTICE.md')
+    shutil.copy2(src,other/src.name); shutil.copy2('launcher/Launcher.cs',other/'Launcher.cs'); shutil.copy2('launcher/Recovery.cs',other/'Recovery.cs'); shutil.copy2('scripts/compile.ps1',other/'compile.ps1'); shutil.copy2('docs/LICENSE-NOTICE.md',other/'LICENSE-NOTICE.md')
     (info/'Launcher').mkdir(); (info/'Launcher/DoubleCommanderPortable.ini').write_text('[Launch]\nProgramExecutable=DoubleCommander\\doublecmd.exe\nWaitForProgram=true\nDirectoryMoveOK=yes\nSupportsUNC=no\n',encoding='ascii')
     (info/'appinfo.ini').write_text(f'''[Format]\nType=PortableApps.comFormat\nVersion=3.9\n[Details]\nName=Double Commander Portable (VL)\nAppID={ID}\nPublisher=Double Commander Team and independent VL packaging\nHomepage=https://github.com/{UP}\nCategory=Utilities\nDescription=Dual-panel file manager\nLanguage=Multilingual\n[License]\nShareable=true\nOpenSource=true\nFreeware=true\nCommercialUse=true\n[Version]\nPackageVersion={pv}\nDisplayVersion={v}\n[Control]\nIcons=1\nStart={C['launcher']}\n''',encoding='utf-8')
-    installer_config='[CheckRunning]\nCloseEXE=doublecmd.exe\n'
+    (info/MANIFEST).write_text(resource_manifest(app),encoding='utf-8')
+    installer_config=preservation_config(app)
     (info/'installer.ini').write_text(installer_config,encoding='ascii')
     (other/'installer.ini').write_text(installer_config,encoding='ascii')
+    # Maintenance-only shortcuts; the actual application still launches through the compiled EXE.
+    for name,arg in [('Checkpoint-before-upgrade.cmd','--vl-checkpoint'),('Migrate-b1r3.cmd','--vl-migrate')]:
+        (other/name).write_bytes(('@echo off\r\n"%~dp0..\\..\\DoubleCommanderPortable.exe" '+arg+'\r\n').encode('ascii'))
     helpfile=ROOT/'help.html'; repo=html.escape(os.getenv('GITHUB_REPOSITORY',''))
-    if not helpfile.exists():helpfile.write_text(f'<!DOCTYPE html><html><head><meta charset="utf-8"><title>Double Commander Portable (VL)</title></head><body><h1>Double Commander Portable (VL)</h1><p>Start DoubleCommanderPortable.exe. Close all Double Commander windows before upgrading. Back up Data (including settings and temp). Do not install plugins under App; use Data instead. Avoid optional Windows shell integration.</p><p><a href="https://github.com/{UP}">Upstream support</a> | <a href="https://github.com/{repo}/releases">Independent updates</a></p><p>Independent package; not certified by PortableApps.com.</p></body></html>',encoding='utf-8')
+    if not helpfile.exists():helpfile.write_text(f'<!DOCTYPE html><html><head><meta charset="utf-8"><title>Double Commander Portable (VL)</title></head><body><h1>Double Commander Portable (VL)</h1><p>Start DoubleCommanderPortable.exe. Close all Double Commander windows before upgrading. Back up the entire portable folder before updating. Use the root launcher, which checkpoints modified application resources under Data/Recovery. Run Other/Source/Checkpoint-before-upgrade.cmd after closing the application. For migration use Other/Source/Migrate-b1r3.cmd from a fresh b1r4 extraction. See the builder README for b1r3 migration. Prefer explicit Data paths where supported. Avoid optional Windows shell integration.</p><p><a href="https://github.com/{UP}">Upstream support</a> | <a href="https://github.com/{repo}/releases">Independent updates</a></p><p>Independent package; not certified by PortableApps.com.</p></body></html>',encoding='utf-8')
     compiler=run('powershell.exe','-NoProfile','-NonInteractive','-File','scripts/compile.ps1','-Root',str(ROOT)); pe(ROOT/C['launcher']);
-    record={'app_id':ID,'upstream_version':v,'upstream_commit':commit,'builder_commit':os.getenv('GITHUB_SHA','local'),'revision':REV,'binary_asset':a['name'],'binary_sha256':bh,'source_asset':s['name'],'source_sha256':sh,'shared':json.loads((work/'shared.json').read_text()),'compiler':compiler,'runner':os.getenv('ImageVersion','unknown'),'python':sys.version,'mode':'PORTABLEAPPS','validation':'source-contract and PE checks; runtime smoke required'}
+    record={'app_id':ID,'upstream_version':v,'upstream_commit':commit,'builder_commit':os.getenv('GITHUB_SHA','local'),'revision':REV,'binary_asset':a['name'],'binary_sha256':bh,'source_asset':s['name'],'source_sha256':sh,'shared':json.loads((work/'shared.json').read_text()),'compiler':compiler,'runner':os.getenv('ImageVersion','unknown'),'python':sys.version,'mode':'PORTABLEAPPS','recovery_schema':1,'resource_manifest_sha256':sha(info/MANIFEST),'validation':'source-contract and PE checks; runtime smoke required'}
     write_json(other/'build.json',record); validate(ROOT); output('version',v)
 def validate(root):
     require(root.name==ID,'Wrong root identity'); cfg=configparser.ConfigParser(interpolation=None);cfg.read(root/'App/AppInfo/appinfo.ini',encoding='utf-8'); require(cfg['Details']['AppID']==ID and cfg['Control']['Start']==C['launcher'],'Wrong metadata identity'); require(re.fullmatch(r'\d+\.\d+\.\d+\.\d+',cfg['Version']['PackageVersion']),'Invalid package version'); pe(root/C['launcher']); pe(root/'App/DoubleCommander/doublecmd.exe',0x8664); require((root/'help.html').is_file(),'OFFICIAL_HELP_MISSING'); h=(root/'help.html').read_text();require('<body' in h.lower(),'OFFICIAL_HELP_INVALID'); require((root/'App/AppInfo/appicon.ico').is_file(),'Missing icon'); require((root/'Data').is_dir() and not any((root/'Data').iterdir()),'Nonempty packaged Data prohibited')
-    record=json.loads((root/'Other/Source/build.json').read_text());require(record['app_id']==ID and record['mode']=='PORTABLEAPPS' and version(record['upstream_version']) and re.fullmatch('[a-f0-9]{40}',record['upstream_commit']),'Invalid build provenance'); validate_version_metadata(cfg,record['upstream_version']); require(re.fullmatch(r'[A-Za-z0-9_.-]+',record['source_asset']) and record['source_asset'] not in ('.','..'),'Unsafe source asset name'); require(sha(root/'Other/Source'/record['source_asset'])==record['source_sha256'],'Source integrity mismatch'); return record
+    verify_recovery_staging(root); record=json.loads((root/'Other/Source/build.json').read_text()); require(record.get('recovery_schema')==1 and record.get('resource_manifest_sha256')==sha(root/'App/AppInfo'/MANIFEST),'Recovery provenance mismatch');require(record['app_id']==ID and record['mode']=='PORTABLEAPPS' and version(record['upstream_version']) and re.fullmatch('[a-f0-9]{40}',record['upstream_commit']),'Invalid build provenance'); validate_version_metadata(cfg,record['upstream_version']); require(re.fullmatch(r'[A-Za-z0-9_.-]+',record['source_asset']) and record['source_asset'] not in ('.','..'),'Unsafe source asset name'); require(sha(root/'Other/Source'/record['source_asset'])==record['source_sha256'],'Source integrity mismatch'); return record
 
 def package():
     r=validate(ROOT); require(r.get('runtime_smoke')=='passed','Runtime smoke must pass before packaging'); v=r['upstream_version']; p=DIST/f"{ID}_{v}_{REV}_{r['builder_commit'][:12]}_x64.zip"; require(not p.exists(),'ZIP exists');
@@ -194,14 +226,23 @@ def official_workspace():
     output('output_dir',str(out))
 
 def collect(engine,paths):
-    DIST.mkdir(exist_ok=True)
+    DIST.mkdir(exist_ok=True); failures=[]; passed=[]
     for name,p,digest in paths:
-        if engine not in (name,'both') or not p: continue
-        f=Path(p); require(f.is_file() and f.name.endswith('.paf.exe') and sha(f)==digest,'Installer hash mismatch');pe(f); meta=json.loads(Path(str(f)+'.json').read_text(encoding='utf-8-sig')); require(meta['app_id']==ID and meta['folder']==ID and meta['engine']==name and meta['sha256']==digest and meta['provenance']==('independent-nsis' if name=='custom-nsis' else 'official-3.9.26-source-compiled-bundled-nsis'),'Installer provenance mismatch'); require(not (DIST/f.name).exists(),'Installer collision');shutil.copy2(f,DIST/f.name); 
-        for suffix in ('.json','.sha256'):
-            side=Path(str(f)+suffix)
-            if side.exists():shutil.copy2(side,DIST/side.name)
-    count=len(list(DIST.glob('*.paf.exe')));require(count==(2 if engine=='both' else 1),'Incomplete installer output set')
+        if engine not in (name,'both'): continue
+        try:
+            require(p and digest,'Missing requested installer output'); f=Path(p)
+            require(f.is_file() and f.name.endswith('.paf.exe') and sha(f)==digest,'Installer hash mismatch');pe(f)
+            meta=json.loads(Path(str(f)+'.json').read_text(encoding='utf-8-sig'))
+            require(meta['app_id']==ID and meta['folder']==ID and meta['engine']==name and meta['sha256']==digest and meta['provenance']==('independent-nsis' if name=='custom-nsis' else 'official-3.9.26-source-compiled-bundled-nsis'),'Installer provenance mismatch')
+            require(not (DIST/f.name).exists(),'Installer collision');shutil.copy2(f,DIST/f.name)
+            for suffix in ('.json','.sha256'):
+                side=Path(str(f)+suffix)
+                if side.exists():shutil.copy2(side,DIST/side.name)
+            passed.append(name)
+        except Exception as ex:
+            failures.append(f'{name}: {ex}')
+    print('Validated installers:',passed,'; failures:',failures)
+    require(not failures and len(passed)==(2 if engine=='both' else 1),'Incomplete installer output set: '+ '; '.join(failures))
 
 def main():
     cmd=sys.argv[1]

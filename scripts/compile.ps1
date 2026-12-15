@@ -15,6 +15,6 @@ try {
     try {$g.DrawIcon($icon,[Drawing.Rectangle]::new(0,0,$size,$size)); $b.Save((Join-Path $info "appicon_$size.png"),[Drawing.Imaging.ImageFormat]::Png)} finally {$g.Dispose();$b.Dispose()}
   }
 } finally {$icon.Dispose()}
-& $csc /nologo /target:winexe /platform:anycpu /optimize+ /reference:System.Windows.Forms.dll /reference:System.Core.dll "/win32icon:$info\appicon.ico" "/out:$root\DoubleCommanderPortable.exe" "$PSScriptRoot\..\launcher\Launcher.cs" "$PSScriptRoot\..\launcher\Recovery.cs"
+& $csc /nologo /langversion:5 /target:winexe /platform:anycpu /optimize+ /reference:System.Windows.Forms.dll /reference:System.Core.dll "/win32icon:$info\appicon.ico" "/out:$root\DoubleCommanderPortable.exe" "$PSScriptRoot\..\launcher\Launcher.cs" "$PSScriptRoot\..\launcher\Recovery.cs"
 if($LASTEXITCODE -ne 0){throw 'Launcher compilation failed'}
 (Get-Item $csc).VersionInfo.FileVersion

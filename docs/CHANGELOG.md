@@ -1,3 +1,11 @@
+# b1r5 — RecoveryCompileFix
+
+- Evidence: uploaded logs_133647045113.zip; 17 Python regressions passed, then `launcher/Recovery.cs(100,16)` failed with CS0136; recovery fixtures and subsequent build stages did not execute.
+- Rename local `p` to `commitMarkerPath` in `Recovery.Latest()` to avoid conflict with the lambda parameter. No recovery behavior changed.
+- Compile both the recovery test executable and the complete launcher before upstream acquisition, with the same .NET Framework C# 5 compiler used for production. Preflight omits the upstream icon; production still embeds it.
+- Add targeted static regressions for the reported naming conflict and preflight wiring. Local Windows C# execution unavailable; actual compiler, fixtures, application and installer tests remain pending.
+- Keep b1r3 migration, b1r4 recovery schema, preservation flags, independent identity, short-path fix and shared action pins unchanged. Extract b1r5 over the existing repository, commit and push, then start a new full build with both engines and publishing off.
+
 # b1r4 — PreserveFirst + DualEngine
 
 - b1r3 reported workflow-successful; not an upgrade-safe baseline.

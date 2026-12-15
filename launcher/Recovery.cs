@@ -97,7 +97,7 @@ internal sealed class Recovery {
     string Latest() {
         var commits=Directory.GetFiles(history,"*.commit").OrderByDescending(p=>Path.GetFileName(p),StringComparer.Ordinal).ToArray();
         if(commits.Length==0) return null;
-        string p=commits[0]; CheckPath(p); string id=File.ReadAllText(p,UTF8).Trim();
+        string commitMarkerPath=commits[0]; CheckPath(commitMarkerPath); string id=File.ReadAllText(commitMarkerPath,UTF8).Trim();
         Guid g; if(!Guid.TryParseExact(id,"N",out g)) throw new IOException("Invalid recovery pointer");
         string gen=Under(history,id); if(!Directory.Exists(gen)) throw new IOException("Recovery generation missing: "+gen); return gen;
     }

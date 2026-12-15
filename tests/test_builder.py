@@ -93,4 +93,23 @@ class Tests(unittest.TestCase):
             self.assertIn('continue-on-error: true',s)
     def test_contract(self):
         with self.assertRaises(RuntimeError):b.source_contract(lambda n:'changed')
+    def test_latest_recovery_marker_scope_regression(self):
+        # Targeted static regression for the actual CS0136 failure; not a substitute for csc.
+        source=Path('launcher/Recovery.cs').read_text()
+        latest=source.split('string Latest() {',1)[1].split('void Commit(',1)[0]
+        self.assertNotRegex(latest,r'\bstring\s+p\s*=')
+        self.assertIn('string commitMarkerPath=commits[0]',latest)
+        self.assertIn('File.ReadAllText(commitMarkerPath,UTF8)',latest)
+    def test_early_full_launcher_compilation(self):
+        preflight=Path('scripts/recovery-tests.ps1').read_text()
+        production=Path('scripts/compile.ps1').read_text()
+        self.assertEqual(preflight.count('/langversion:5'),2)
+        self.assertIn('/langversion:5',production)
+        self.assertIn('launcher\\Launcher.cs',preflight)
+        self.assertIn('launcher\\Recovery.cs',preflight)
+        self.assertIn('tests\\RecoveryTests.cs',preflight)
+        self.assertIn('/target:winexe',preflight)
+        self.assertIn('Complete launcher preflight compilation failed',preflight)
+        workflow=Path('.github/workflows/build.yml').read_text()
+        self.assertLess(workflow.index('run: ./scripts/recovery-tests.ps1'),workflow.index('run: python scripts/builder.py build'))
 if __name__=='__main__':unittest.main()
